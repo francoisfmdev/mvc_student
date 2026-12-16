@@ -9,20 +9,20 @@ use PHPUnit\Framework\TestCase;
 
 final class UserDTOTest extends TestCase
 {
-    public function testUserDtoAcceptsMissingOptionalProfileFields(): void
+    public function testUserDtoHidesSecrets(): void
     {
         $dto = UserDTO::fromArray([
             'id' => 1,
             'username' => 'fmdev',
             'email' => 'fmdeveloppeur@gmail.com',
+            'password_hash' => 'secret',
+            'reset_token_hash' => 'secret-token',
         ]);
 
         $this->assertSame([
             'id' => 1,
             'username' => 'fmdev',
             'email' => 'fmdeveloppeur@gmail.com',
-            'role' => null,
-            'job' => null,
         ], $dto->toArray());
     }
 }

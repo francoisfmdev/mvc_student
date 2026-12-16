@@ -1,514 +1,380 @@
-# Cours — Framework MVC pédagogique
+# Cours — démarrer le projet MVC
 
-Support de cours à suivre **dans l’ordre**. On ouvre les fichiers cités en même temps. PHP cible : **^8.2**. Installation : [README](../README.md).
+Ce cours s'adresse à un débutant. Tu n'as pas besoin de connaître un framework comme Laravel. Tu suis les leçons dans l'ordre, sur Windows, avec XAMPP.
 
----
+À la fin tu sais :
 
-## 1. Présentation
+- lancer le site dans le navigateur ;
+- créer un compte, te connecter, te déconnecter ;
+- demander un nouveau mot de passe (PHP `mail()` ou Mailjet) ;
+- lire une route, un contrôleur, un modèle et une vue ;
+- lancer les tests.
 
-Ce projet est un **MVC minimal** :
+Le projet est un petit MVC : **M**odèle (la base), **V**ue (le HTML), **C**ontrôleur (le PHP qui relie les deux). Il n'y a pas d'ORM. Les requêtes SQL passent par PDO.
 
-- **M**odèle : une classe PHP = une table SQL. Résultat = **tableaux**, pas d’objets magiques.
-- **V**ue : Twig, uniquement pour le web (`app/Web/Views/`).
-- **C**ontrôleur : reçoit une `Request`, parle au modèle, rend HTML ou JSON.
+## Leçon 1 — Ce que tu dois installer
 
-**Volontairement absent** (pour que le SQL et le HTTP restent visibles) :
+1. [XAMPP](https://www.apachefriends.org/) avec Apache, MySQL et PHP 8.2.
+2. [Composer](https://getcomposer.org/) (le gestionnaire de bibliothèques PHP).
+3. Git, si tu clones le dépôt.
 
-- pas d’ORM (`hasMany`, `belongsTo`, `save()` magique) ;
-- pas de facades statiques ;
-- pas de « service providers » en cascade ;
-- pas de classe `Response` : le rendu est dans `Controller::view()` et `ApiController::json()`.
+Dans le panneau XAMPP, démarre **Apache** et **MySQL**. Les deux doivent être verts.
 
-**À retenir :** si on ne voit pas le SQL, on n’a pas compris la couche données.
+Vérifie dans un terminal :
 
----
-
-## 2. Installation
-
-Voir le README. Points de cours :
-
-- **XAMPP** : le site est dans un sous-dossier (`/framework`). La variable `.env` `APP_BASE_PATH=/framework` préfixe les liens, le CSS et les redirections.
-- **`.htaccess` racine** : envoie tout vers `public/` (on n’expose pas `app/`, `config/`, `.env`).
-- **`public/.htaccess`** : front controller (`index.php`).
-- Si l’ancienne table `users` n’a pas `password_hash` : **DROP DATABASE** puis `php framework migrate`.
-
-**Piège :** oublier `APP_BASE_PATH` sous XAMPP casse le CSS et les formulaires.
-
----
-
-## 3. Arborescence
-
-```
-public/index.php      entrée HTTP unique
-config/routes_web.php  routes HTML
-config/routes_api.php  routes JSON /api
-config/services.php    bindings du conteneur
-config/database.php    DSN via Env
-core/                  moteur (à commenter / lire)
-app/Web/               pages Twig
-app/Api/               JSON
-app/Models/            tables SQL
-app/DTO/               entrée (validation) et sortie (contrat JSON / Twig)
-app/Auth.php           session + jetons API
-app/Middleware/
-database/migrations/   SQL brut up()/down()
-framework              CLI
-docs/cours.md          ce fichier
+```text
+C:\xampp\php\php.exe -v
+composer -V
 ```
 
-Namespaces Composer : `App\` → `app/`, `Core\` → `core/`, `Console\` → `console/`.
+PHP doit afficher 8.2 ou plus.
 
----
+## Leçon 2 — Récupérer le projet
 
-## 4. Cycle de vie d’une requête
+Place le dossier ici :
 
-Fichier : [`public/index.php`](../public/index.php).
-
-1. `BASE_PATH` = racine du projet (un cran au-dessus de `public/`).
-2. Autoload Composer.
-3. **`Env::load('.env')` en premier** (base, préfixe d’URL).
-4. `session_start()` (flash, CSRF, `user_id`).
-5. Conteneur + `config/services.php`.
-6. Handlers d’erreur : HTML 500 ou JSON si le chemin est `/api`.
-7. `Router::dispatch()`.
-
-```mermaid
-sequenceDiagram
-    participant Index as index.php
-    participant Router
-    participant MW as Middlewares
-    participant Ctrl as Controleur
-    Index->>Router: dispatch
-    Router->>Router: AltoRouter match
-    Router->>MW: CSRF Auth CORS
-    MW->>Ctrl: methode(Request)
-    Ctrl->>Ctrl: view ou json
+```text
+C:\xampp\htdocs\monapp
 ```
 
----
+Le nom `monapp` compte. L'adresse du site sera `http://localhost/monapp/`.
 
-## 5. Environnement et config
+Si tu clones :
 
-[`core/Env.php`](../core/Env.php) parse `KEY=value` sans bibliothèque externe.
+```text
+cd C:\xampp\htdocs
+git clone https://github.com/francoisfmdev/mvc_student.git monapp
+cd monapp
+```
 
-[`config/database.php`](../config/database.php) lit `DB_HOST`, `DB_NAME`, etc. Défauts = XAMPP (`root`, mot de passe vide).
+Installe les bibliothèques (AltoRouter, Twig, PHPUnit) :
 
-**À retenir :** jamais de mot de passe en dur dans le PHP ; tout passe par `.env` (fichier **non** versionné).
+```text
+composer install
+```
 
----
+Cela crée le dossier `vendor/`. Il n'est pas dans Git. Chaque machine le régénère avec cette commande.
 
-## 6. Conteneur DI
+Copie la configuration :
 
-[`core/Container.php`](../core/Container.php) + [`config/services.php`](../config/services.php).
+```text
+copy .env.example .env
+```
 
-- `bind` : nouvelle instance à chaque `make()`.
-- `singleton` : une instance (PDO, Auth, View, Request, Session).
-- `make(Classe::class)` : si pas de bind, **auto-wiring** : lecture du constructeur par réflexion.
+`.env` reste sur ta machine. On ne le commit pas : il contient la base et, plus tard, les clés Mailjet.
 
-Un paramètre `string $chemin` **sans défaut** → exception. D’où le bind explicite de `View`.
+## Leçon 3 — Le fichier .env
 
-Les **modèles** (`Todo::all()`) **ne passent pas** par le conteneur.
+Ouvre `.env`. Pour XAMPP, garde :
 
----
+```dotenv
+APP_DEBUG=true
+APP_BASE_PATH=/monapp
 
-## 7. Request
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=monapp
+DB_USER=root
+DB_PASS=
 
-[`core/Request.php`](../core/Request.php) remplace `$_GET`, `$_POST`, `$_SERVER`.
+APP_URL=http://localhost
+MAIL_DRIVER=mail
+MAIL_FROM_EMAIL=noreply@localhost
+MAIL_FROM_NAME=MVC pédagogique
+```
 
-- `path()` : chemin **sans** `APP_BASE_PATH` → les routes restent `/todos`.
-- `param('id')` : paramètre AltoRouter `[i:id]`.
-- `isJson()` / corps JSON fusionné comme un POST.
-- `isApi()` : le chemin commence par `/api` (pas l’en-tête `Accept`).
+| Clé | Rôle |
+| --- | --- |
+| `APP_DEBUG` | `true` affiche les erreurs PHP. Utile en cours, pas sur un serveur public. |
+| `APP_BASE_PATH` | Préfixe des liens. Sous XAMPP c'est `/monapp`. Si tu te trompes, les liens et le CSS cassent. |
+| `APP_URL` | Début de l'adresse mise dans l'e-mail de mot de passe. Ici `http://localhost`, sans `/monapp`. |
+| `DB_*` | Connexion MySQL. Mot de passe vide = le `root` par défaut de XAMPP. |
+| `MAIL_DRIVER` | `mail` = fonction PHP `mail()`. `mailjet` = API Mailjet. |
 
----
+`APP_BASE_PATH` vide sert seulement si le site est à la racine (`http://localhost:8000` avec le serveur PHP intégré). En examen, on reste sur XAMPP et `/monapp`.
 
-## 8. Routage
+## Leçon 4 — Créer la base
 
-Deux fichiers, séparation **structurelle** :
+Les dossiers `console/` (commandes `php framework`) et `database/` (fichiers de migration) ne sont pas dans ce dépôt Git. Tu crées donc les tables toi-même, une fois.
 
-- [`config/routes_web.php`](../config/routes_web.php)
-- [`config/routes_api.php`](../config/routes_api.php)
+1. Ouvre [http://localhost/phpmyadmin](http://localhost/phpmyadmin).
+2. Onglet **Bases de données**.
+3. Nom : `monapp`. Interclassement : `utf8mb4_unicode_ci`. Crée.
+4. Clique la base `monapp`, onglet **SQL**, colle le script, exécute.
 
-[`core/Router.php`](../core/Router.php) fait `array_merge` des deux.
+```sql
+CREATE TABLE `users` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `username` VARCHAR(100) NOT NULL UNIQUE,
+    `email` VARCHAR(190) NOT NULL UNIQUE,
+    `password_hash` VARCHAR(255) NOT NULL,
+    `reset_token_hash` CHAR(64) NULL UNIQUE,
+    `reset_token_expires_at` DATETIME NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-Format d’une ligne :
+CREATE TABLE `api_tokens` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT UNSIGNED NOT NULL,
+    `token_hash` CHAR(64) NOT NULL UNIQUE,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_api_tokens_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+`users` garde les comptes. `password_hash` n'est jamais le mot de passe en clair. `reset_token_hash` sert au mot de passe oublié : on stocke un hash, pas le lien lui-même.
+
+`api_tokens` garde les jetons de l'API, eux aussi sous forme de hash.
+
+Le premier compte se crée avec la page **Inscription**. La table peut rester vide au départ.
+
+## Leçon 5 — Ouvrir le site
+
+Dans le navigateur :
+
+[http://localhost/monapp/](http://localhost/monapp/)
+
+Tu dois voir la page **Authentification**, avec **Connexion** et **Créer un compte**.
+
+Apache envoie l'adresse vers `public/index.php` grâce à deux fichiers déjà dans le projet :
+
+- `.htaccess` à la racine : tout passe par le dossier `public/` ;
+- `public/.htaccess` : tout ce qui n'est pas un vrai fichier passe par `index.php`.
+
+Si la page est introuvable, vérifie que le module `rewrite_module` est coché dans la config Apache de XAMPP, puis redémarre Apache.
+
+## Leçon 6 — Les dossiers
+
+```text
+monapp/
+  public/index.php          porte d'entrée HTTP
+  config/routes_web.php     adresses HTML
+  config/routes_api.php     adresses JSON
+  config/services.php       objets créés une fois par requête
+  app/Web/Controllers/      contrôleurs HTML
+  app/Api/Controllers/      contrôleurs JSON
+  app/Models/               tables SQL
+  app/DTO/                  données validées (formulaire ou JSON)
+  app/Mail/                 envoi d'e-mail
+  app/Web/Views/            templates Twig
+  core/                     router, PDO, vues, session
+  tests/                    PHPUnit
+  .env                      ta config locale
+```
+
+Tu modifies surtout `app/` et `config/`. Le dossier `core/` est le moteur : on le lit pour comprendre, on le change rarement.
+
+`console/` et `database/` peuvent exister sur la machine du formateur. Ils ne sont pas versionnés. Un clone n'en a pas besoin pour lancer le site.
+
+## Leçon 7 — Le chemin d'une page
+
+Exemple : tu ouvres `http://localhost/monapp/login`.
+
+1. Apache retire `/monapp` grâce à `APP_BASE_PATH` et arrive sur la route `/login`.
+2. `public/index.php` charge `.env`, démarre la session, prépare le routeur.
+3. `config/routes_web.php` dit : GET `/login` appelle `AuthController` méthode `showLogin`.
+4. Le contrôleur affiche `app/Web/Views/auth/login.twig`.
+5. Twig produit le HTML. Le layout ajoute le menu.
+
+Une route s'écrit ainsi :
 
 ```php
-['GET', '/todos/[i:id]', 'App\\Web\\Controllers\\TodoController#show', ['middleware' => [...]]]
+['GET', '/login', 'App\\Web\\Controllers\\AuthController#showLogin'],
 ```
 
-- `[i:id]` = entier nommé `id`.
-- CSRF **automatique** sur POST/PUT/PATCH/DELETE **web**.
-- 404 : page Twig ou `{ "error", "status": 404 }` sous `/api`.
+- le verbe HTTP (`GET` affiche, `POST` envoie un formulaire) ;
+- le chemin ;
+- `Classe#méthode`.
 
-**Piège :** une nouvelle ressource générée par `make:model` n’a **pas** de route. Il faut l’écrire soi-même.
+Les routes ne se créent pas toutes seules. Chaque nouvelle page s'ajoute dans `config/routes_web.php` ou `config/routes_api.php`.
 
----
+## Leçon 8 — Contrôleur, modèle, vue
 
-## 9. Middlewares
+**Contrôleur.** Il reçoit la requête. Il ne écrit pas le HTML en dur et il ne mélange pas de longues requêtes SQL. Il appelle un modèle ou une vue, puis il redirige.
 
-Contrat [`core/Middleware.php`](../core/Middleware.php) : `handle(Request $request, callable $next)`.
-
-Chaîne « oignon » : le premier de la liste s’exécute en premier, puis appelle `$next`.
-
-| Classe | Rôle |
-|---|---|
-| `CsrfMiddleware` | champ `_csrf` (web mutateur) |
-| `AuthMiddleware` | session ou Bearer ; web → redirect `/login` |
-| `CorsMiddleware` | en-têtes CORS (API) |
-| `LoggingMiddleware` | `storage/logs/app.log` |
-
----
-
-## 10. Contrôleurs
-
-**Web** [`Core\Controller`](../core/Controller.php) : `view()`, `redirect()`, `$this->session`, `$this->auth`.
-
-**API** [`Core\ApiController`](../core/ApiController.php) : `json()`, `error()`.
-
-Lecture **simple** d’une liste : on passe le résultat de `all()` tel quel (tableaux SQL). Pas de `fromRows`, pas d’`array_map`.
+**Modèle.** `App\Models\User` représente la table `users`.
 
 ```php
-$todos = Todo::all();
-$this->view('todos/index.twig', ['todos' => $todos]);
+User::findByEmail('ada@example.test');
+User::insert([
+    'username' => 'ada',
+    'email' => 'ada@example.test',
+    'password_hash' => password_hash('motdepasse1', PASSWORD_DEFAULT),
+]);
 ```
 
-Une **seule** ligne vers un DTO de sortie : `TodoDTO::fromArray($todo)`.
-Une **liste JSON** : `foreach` visible dans le contrôleur (voir §15).
+Le résultat est un tableau PHP, pas un objet magique.
 
-Écriture via le modèle : `Todo::insert`, `Todo::update`, `Todo::delete`.
+**Vue.** Fichier `.twig`. Elle affiche. Elle ne va pas chercher la base.
 
-Chaque action reçoit `Request $request` (le routeur le passe toujours).
-
----
-
-## 11. Twig
-
-Layout : [`app/Web/Views/layout.twig`](../app/Web/Views/layout.twig).
-
-| Fonction | Rôle |
-|---|---|
-| `url('/todos')` | préfixe `APP_BASE_PATH` |
-| `asset('css/app.css')` | `/assets/...` + `?v=filemtime` |
-| `csrf_field()` | input hidden `_csrf` |
-
-Variable `auth_user` : `null` ou `{ id, name, email }` (jamais le hash).
-
-Assets : fichiers bruts dans `public/assets/` (pas de Vite).
-
----
-
-## 12. SQL et PDO
-
-[`core/Database.php`](../core/Database.php) : une connexion PDO par requête.
-
-- `ERRMODE_EXCEPTION` : une erreur SQL lève une exception.
-- `FETCH_ASSOC` : lignes = tableaux.
-- Requêtes **préparées** (`?`) : pas de concaténation de valeurs.
-
----
-
-## 13. QueryBuilder
-
-[`core/QueryBuilder.php`](../core/QueryBuilder.php) — une méthode = une clause SQL.
-
-```php
-$qb = Todo::table()
-    ->where('is_done', '=', 0)
-    ->orderBy('id', 'DESC');
-
-echo $qb->toSql();
-print_r($qb->getBindings());
-$rows = $qb->get();
+```twig
+<h1>Connexion</h1>
+<form method="post" action="{{ url('/login') }}">
+    {{ csrf_field() }}
+    <input type="email" name="email">
+    <button type="submit">Se connecter</button>
+</form>
 ```
 
-Aussi : `join`, `leftJoin`, `groupBy`, `having`, `whereIn`, `limit` / `offset`.
+- `url('/login')` ajoute `/monapp` tout seul ;
+- `csrf_field()` pose un jeton caché. Sans lui, le POST est refusé. C'est une protection contre un autre site qui enverrait le formulaire à ta place.
 
-**Exercice :** écrire un `toSql()` avec `where` + `orderBy` et vérifier les `?`.
+**DTO.** Objet simple qui liste les champs attendus. `LoginDTO` demande `email` et `password`. Si un champ manque, le contrôleur réaffiche le formulaire avec les erreurs.
 
-Ce n’est **pas** un ORM : pas de relations automatiques.
+## Leçon 9 — Inscription, connexion, déconnexion
 
----
+Pages :
 
-## 14. Modèle
+| Adresse | Rôle |
+| --- | --- |
+| `/register` | créer un compte |
+| `/login` | ouvrir la session |
+| POST `/logout` | fermer la session (bouton du menu) |
 
-[`core/Model.php`](../core/Model.php) :
+À l'inscription, le contrôleur :
 
-| Méthode | SQL |
-|---|---|
-| `all()` | SELECT liste |
-| `find($id)` | SELECT une ligne |
-| `insert($data)` | INSERT, retourne l’id |
-| `update($id, $data)` | UPDATE WHERE id |
-| `delete($id)` | DELETE WHERE id |
-| `table()` | QueryBuilder |
-| `query($sql, $params)` | SQL brut |
+1. vérifie que l'e-mail a une forme valide ;
+2. refuse un mot de passe de moins de 8 caractères ;
+3. refuse un e-mail ou un pseudo déjà pris ;
+4. enregistre `password_hash`, jamais le mot de passe ;
+5. connecte tout de suite.
 
-Exemple : [`app/Models/Todo.php`](../app/Models/Todo.php) ne contient que `$table = 'todos'`.
+La connexion compare avec `password_verify`. Si ça échoue, le message est « Email ou mot de passe incorrect ». On ne dit pas lequel des deux est faux.
 
-Pas de `save()` sur un objet hydraté.
+La session PHP mémorise `user_id`. Au prochain chargement, `Auth` relit l'utilisateur. Le menu affiche alors le pseudo et **Déconnexion**.
 
----
+Exercice : inscris-toi avec un e-mail inventé, par exemple `moi@example.test` et un mot de passe d'au moins 8 caractères. Déconnecte-toi. Reconnecte-toi.
 
-## 15. DTO (entrée et sortie)
+## Leçon 10 — Mot de passe oublié
 
-Le modèle renvoie des **lignes SQL** (tableaux). Un DTO est le **contrat** de l’application : ce qu’on accepte en entrée, et ce qu’on expose en sortie. Ce n’est pas un modèle : aucun SQL.
+Page : [http://localhost/monapp/forgot-password](http://localhost/monapp/forgot-password).
 
-### 15.1 Entrée (validation)
+Le formulaire propose deux envois du **même** e-mail.
 
-`fromArray()` : types PHP + champs requis. Échec → `ValidationException` (`$e->errors`).
+### PHP mail() — sans Mailjet
 
-- `RegisterDTO` : name, email, password
-- `LoginDTO` : email, password
-- `TodoInputDTO` : title, is_done
+Case cochée par défaut (`MAIL_DRIVER=mail`).
 
-### 15.2 Sortie (une ligne = un DTO)
+PHP appelle la fonction `mail()`. Sous XAMPP, elle parle au serveur SMTP indiqué dans `C:\xampp\php\php.ini` :
 
-Sans DTO de sortie, `json(['data' => $user])` enverrait **toute** la ligne SQL, y compris `password_hash`.
-
-| DTO | Champs exposés |
-|---|---|
-| `TodoDTO` | id, title, is_done, created_at |
-| `UserDTO` | id, name, email (**pas** le hash) |
-
-**Une** ressource :
-
-```php
-$this->json(['data' => TodoDTO::fromArray($todo)]);
-$this->json(['user' => UserDTO::fromArray($row), 'token' => $token]);
+```ini
+SMTP=localhost
+smtp_port=25
 ```
 
-**Liste HTML** : on ne transforme pas, `all()` suffit (`todo.title` marche aussi sur un tableau).
+S'il n'y a aucun serveur sur le port 25, la page affiche une erreur claire : `mail()` ne joint pas `localhost:25`. Le code est prêt. Pour qu'un vrai message parte, `SMTP` et `smtp_port` doivent viser un serveur qui accepte le courrier, puis il faut redémarrer Apache.
 
-**Liste JSON** : un `foreach` sous les yeux, jamais `array_map` ni `fromRows` :
+### Mailjet
 
-```php
-$data = [];
-foreach (Todo::all() as $row) {
-    $data[] = TodoDTO::fromArray($row);
+Coche **Mailjet** et remplis dans `.env` :
+
+```dotenv
+MAIL_DRIVER=mailjet
+MAILJET_API_KEY=ta_cle
+MAILJET_API_SECRET=ton_secret
+MAIL_FROM_EMAIL=expediteur-valide@tondomaine.fr
+MAIL_FROM_NAME=MVC pédagogique
+```
+
+`MAIL_FROM_EMAIL` doit être une adresse autorisée dans le compte Mailjet. L'envoi est un POST HTTPS vers `https://api.mailjet.com/v3.1/send`, avec la clé et le secret en authentification Basic. Il n'y a pas de bibliothèque Mailjet : le projet utilise cURL.
+
+### Ce qui se passe dans les deux cas
+
+1. On cherche l'utilisateur par e-mail.
+2. S'il n'existe pas, aucun e-mail ne part. Le message à l'écran reste vague (« si un compte existe ») pour ne pas révéler les adresses inscrites.
+3. S'il existe, on crée un jeton aléatoire de 32 octets. Le lien contient le jeton en clair. La base ne garde que `hash('sha256', jeton)` et une expiration d'une heure.
+4. L'e-mail contient le lien `http://localhost/monapp/reset-password?token=...`.
+5. La page `/reset-password` enregistre le nouveau mot de passe et efface le jeton. Un second clic sur le même lien échoue.
+
+Le texte de l'e-mail est écrit dans `app/Mail/PasswordResetMailer.php`. `PhpMailer` envoie la version texte. `MailjetClient` envoie aussi le HTML.
+
+## Leçon 11 — L'API
+
+Les mêmes actions existent en JSON, sans formulaire et sans CSRF. Le client envoie `Content-Type: application/json`.
+
+Inscription :
+
+```text
+curl.exe -s -X POST http://localhost/monapp/api/register -H "Content-Type: application/json" -d "{\"username\":\"ada\",\"email\":\"ada@example.test\",\"password\":\"motdepasse1\"}"
+```
+
+La réponse 201 contient `user` et `token`. Le `token` n'est montré qu'une fois. Ensuite tu le passes ainsi :
+
+```text
+Authorization: Bearer le_jeton
+```
+
+Connexion : `POST /api/login` avec `email` et `password`.
+
+Mot de passe oublié :
+
+```json
+{
+  "email": "ada@example.test",
+  "driver": "mail"
 }
-$this->json(['data' => $data]);
 ```
 
-`fromArray($row)` ignore les clés SQL absentes du DTO. `json_encode` utilise `jsonSerialize()` = `toArray()`.
+`driver` vaut `mail` ou `mailjet`. Sans ce champ, c'est `MAIL_DRIVER` du `.env`.
 
-`php framework make:dto Todo` (ou `make:model Note --controller`) pose le fichier ; **à vous** de lister les propriétés publiques du contrat.
+Nouveau mot de passe : `POST /api/reset-password` avec `token`, `password` et `password_confirmation`.
 
----
+Les routes sont dans `config/routes_api.php`.
 
-## 16. Session, flash, CSRF
+## Leçon 12 — Les tests
 
-[`core/Session.php`](../core/Session.php) : `set` / `get` / `flash` / `getFlash`.
-
-Schéma **Post-Redirect-Get** : POST → `flash('success', …)` → `redirect` → le GET affiche le message une fois.
-
-CSRF : `{{ csrf_field() }}` dans **chaque** formulaire POST. L’API n’en a pas (jeton Bearer).
-
----
-
-## 17. Authentification
-
-Tables :
-
-- `users` : `password_hash` (jamais le mot de passe en clair : `password_hash` / `password_verify`)
-- `api_tokens` : `token_hash` = SHA-256 du jeton ; le **clair** n’est montré qu’une fois à login/register API
-
-Classe [`app/Auth.php`](../app/Auth.php) (singleton) :
-
-- Web : `attempt()` → session `user_id`
-- API : `issueToken()` / `userFromToken()`
-
-Flux web : `/register`, `/login`, `POST /logout`.  
-Flux API : `POST /api/register`, `POST /api/login` → `{ user, token }` puis `Authorization: Bearer …`.
-
-[`AuthMiddleware`](../app/Middleware/AuthMiddleware.php) : web → `/login` ; API → 401 JSON.
-
-**Piège :** ne jamais mettre `password_hash` dans Twig ou dans le JSON.
-
----
-
-## 18. Exemple todos
-
-Liste **globale** (pas de `user_id` sur la tâche) mais **il faut être connecté**.
-
-| Web | API |
-|---|---|
-| `GET /todos` | `GET /api/todos` |
-| formulaire POST | `POST /api/todos` |
-| POST `.../delete` | `DELETE /api/todos/{id}` |
-
-Fichiers : `TodoController` Web + API, vues `todos/*.twig`, modèle `Todo`, `TodoDTO` / `TodoInputDTO`.
-
-Contrôleur liste **web** (tableaux SQL, rien d’autre) :
-
-```php
-$todos = Todo::all();
-$this->view('todos/index.twig', ['todos' => $todos]);
-```
-
----
-
-## 19. Migrations (créer et exécuter)
-
-Oui : on **crée** des fichiers de migration, puis on les **exécute**. Deux commandes distinctes.
-
-### 19.1 Créer un fichier
-
-```bash
-php framework make:migration create_notes_table
-```
-
-Sous XAMPP : `C:\xampp\php\php.exe framework make:migration create_notes_table`
-
-Cela écrit un fichier dans `database/migrations/` du type :
+PHPUnit est déjà demandé dans `composer.json`. Après `composer install` :
 
 ```text
-20261002104500_create_notes_table.php
+composer test
 ```
 
-Le préfixe date+heure garantit l’ordre d’exécution (du plus ancien au plus récent).
-
-On peut aussi générer la migration en même temps que le modèle :
-
-```bash
-php framework make:model Note --migration
-```
-
-### 19.2 Remplir le SQL
-
-Chaque fichier **retourne** un objet avec `up(PDO $pdo)` et `down(PDO $pdo)`. On y met du **SQL brut** :
-
-```php
-return new class {
-    public function up(PDO $pdo): void
-    {
-        $pdo->exec('
-            CREATE TABLE `notes` (
-                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                `title` VARCHAR(255) NOT NULL,
-                `body` TEXT NOT NULL,
-                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-        ');
-    }
-
-    public function down(PDO $pdo): void
-    {
-        $pdo->exec('DROP TABLE IF EXISTS `notes`');
-    }
-};
-```
-
-Le stub généré contient un exemple `CREATE TABLE \`exemple\`` : **à remplacer** avant `migrate` (renommer la table, ajouter les colonnes).
-
-`ALTER TABLE` est autorisé de la même façon (ajouter une colonne, un index…). Toujours écrire le `down()` inverse.
-
-### 19.3 Exécuter
-
-```bash
-php framework migrate
-```
-
-Le framework :
-
-1. crée la table `migrations` si besoin (suivi des fichiers déjà joués) ;
-2. parcourt `database/migrations/*.php` **triés par nom de fichier** ;
-3. ignore ceux déjà enregistrés ;
-4. appelle `up($pdo)` pour les nouveaux, puis insère le nom du fichier dans `migrations`.
-
-Relancer `migrate` est donc **idempotent** : rien n’est rejoué.
-
-Ordre actuel du projet : `users` → `api_tokens` (clé étrangère vers `users`) → `todos`.
-
-**Pièges :**
-
-- ne pas renommer un fichier déjà migré (le suivi se fait sur le nom) ;
-- une FK doit arriver **après** la table référencée ;
-- `down()` n’est pas lancé par `migrate` (il sert de documentation / rollback manuel).
-
-Fichiers à lire : [`core/MigrationRunner.php`](../core/MigrationRunner.php), [`console/Commands/MakeMigrationCommand.php`](../console/Commands/MakeMigrationCommand.php).
-
----
-
-## 20. CLI
+ou :
 
 ```text
-php framework make:model Note --migration --controller --view
-php framework make:model Note --controller --api
+C:\xampp\php\php.exe vendor\bin\phpunit
 ```
 
-`--controller` : contrôleur web CRUD (`all` / `find` / `insert` / `update` / `delete`).  
-`--view` : `index.twig`, `form.twig`, `show.twig`.  
-`--api` : contrôleur JSON.  
-`--migration` : crée aussi `database/migrations/…_create_<table>_table.php` (SQL à compléter).
+Les tests du dossier `tests/Unit` ne touchent pas MySQL. Ils vérifient par exemple que l'e-mail « PHP mail() » et l'e-mail Mailjet sont bien construits, sans rien envoyer sur le réseau.
 
-**Les routes restent à écrire à la main.**
+Les tests `tests/Feature` utilisent la base `framework_test` si elle existe (voir `.env.testing.example`). Sinon ils sont ignorés. Le site de l'examen, lui, utilise la base `monapp`.
 
-Commande dédiée (sans modèle) :
+## Leçon 13 — Modifier une page
 
-```text
-php framework make:migration create_notes_table
-php framework migrate
-php framework make:dto Nom
-php framework make:middleware Auth
-```
+Exercice guidé : change la phrase d'accueil.
 
----
+1. Ouvre `app/Web/Views/home/index.twig`.
+2. Modifie le paragraphe qui parle de la connexion.
+3. Recharge `http://localhost/monapp/`.
 
-## 21. Tests
+Aucun redémarrage d'Apache n'est nécessaire : PHP relit le fichier à chaque requête.
 
-`phpunit.xml` : suites Unit et Feature. `tests/bootstrap.php` charge `.env.testing`.
+Pour une page neuve, le chemin complet est :
 
-- Unit : QueryBuilder `toSql()`, DTO, Env, routes — **sans MySQL**.
-- Feature : `Todo::insert/find/update/delete` — skip si pas de base.
+1. une vue dans `app/Web/Views/` ;
+2. une méthode dans un contrôleur ;
+3. une ligne dans `config/routes_web.php` ;
+4. un lien dans `app/Web/Views/layout.twig` si elle doit apparaître dans le menu.
 
-`composer test`
+## Erreurs fréquentes
 
----
+| Symptôme | Piste |
+| --- | --- |
+| Page blanche ou 404 | Apache démarré ? Dossier bien nommé `monapp` ? |
+| CSS absent, liens vers `/login` au lieu de `/monapp/login` | `APP_BASE_PATH=/monapp` |
+| Erreur de connexion MySQL | MySQL démarré dans XAMPP ? Base `monapp` créée ? `DB_NAME` identique dans `.env` ? |
+| `vendor/autoload.php` introuvable | Relance `composer install` |
+| `mail()` ne joint pas localhost:25 | Normal sans serveur SMTP. Le code d'envoi est là ; le serveur mail ne l'est pas. |
+| Mailjet refuse l'envoi | Clé, secret, et adresse d'expéditeur validée dans Mailjet. |
+| Formulaire qui revient en arrière sans message | Le jeton CSRF manque, ou la session PHP ne démarre pas. |
 
-## 22. Sécurité
+## Ce qu'il faut retenir
 
-- Mots de passe : `PASSWORD_DEFAULT`, jamais en log.
-- Sortie : `UserDTO` sans `password_hash` (ne pas `json()` une ligne SQL brute).
-- SQL : uniquement des `?` (QueryBuilder / `prepare`).
-- CSRF sur les formulaires web.
-- Jetons API hashés en base.
-- `.env` dans `.gitignore`.
-- Front controller : ne pas exposer `app/` ni `core/`.
-
----
-
-## 23. Mini-TP — ressource Note
-
-1. `php framework make:model Note --migration --controller --view`
-2. Écrire le `CREATE TABLE` (`title`, `body`, timestamps).
-3. Compléter `NoteDTO` (id, title, body, created_at) et un `NoteInputDTO` pour le formulaire.
-4. `php framework migrate`
-5. Copier le style des routes todos dans `routes_web.php` (et API si besoin) + `AuthMiddleware`.
-6. Adapter le formulaire Twig (`title`, `body`).
-7. Tester en étant connecté.
-
----
-
-## 24. Glossaire et carte des fichiers
-
-| Mot | Sens ici |
-|---|---|
-| Binding | valeur d’un `?` PDO |
-| DTO | contrat d’entrée (validation) et de sortie (JSON / Twig) |
-| Facade | classe statique magique (interdite) |
-| ORM | mapping objet-table (interdit) |
-| PRG | Post-Redirect-Get |
-| Singleton | une instance par requête HTTP |
-
-| Question | Fichier |
-|---|---|
-| Par où commence une requête ? | `public/index.php` |
-| Quelle URL ? | `config/routes_web.php` / `routes_api.php` |
-| Comment le SQL est construit ? | `core/QueryBuilder.php` |
-| Où est la table ? | `app/Models/*.php` |
-| Qui est connecté ? | `app/Auth.php` |
-| Page HTML ? | `app/Web/Controllers` + `Views` |
-| JSON ? | `app/Api/Controllers` |
-
-**Fin du cours.** Relire `core/` : chaque fonction a un commentaire pédagogique.
+- XAMPP sert le projet à `http://localhost/monapp/`.
+- Une adresse = une ligne de route = une méthode de contrôleur = souvent une vue Twig.
+- Les mots de passe et les jetons ne sont stockés qu'en hash.
+- Le mot de passe oublié a deux transports : `mail()` et Mailjet. Le reste du parcours est le même.
+- `.env`, `vendor/`, `console/` et `database/` ne se publient pas avec le code de l'application.

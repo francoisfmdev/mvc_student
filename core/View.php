@@ -75,6 +75,8 @@ final class View
         $data['flash_error'] = $data['flash_error'] ?? (new Session())->getFlash('error');
         $data['flash_errors'] = $data['flash_errors'] ?? (new Session())->getFlash('errors');
         $data['old'] = $data['old'] ?? (new Session())->getFlash('old');
+        // Lien de réinitialisation affiché une fois (mode test « none »), puis oublié.
+        $data['reset_url'] = $data['reset_url'] ?? (new Session())->getFlash('reset_url');
         $data['auth_user'] = $data['auth_user'] ?? $this->auth?->user();
 
         return $this->twig->render($template, $data);

@@ -20,16 +20,20 @@ final class RoutesTest extends TestCase
 
         $this->assertNotFalse($alto->match('/', 'GET'));
         $this->assertNotFalse($alto->match('/login', 'GET'));
-        $this->assertNotFalse($alto->match('/users', 'GET'));
-        $this->assertNotFalse($alto->match('/teams', 'GET'));
-        $this->assertNotFalse($alto->match('/teams/3', 'GET'));
-        $this->assertNotFalse($alto->match('/teams/3/members', 'POST'));
-        $this->assertNotFalse($alto->match('/teams/3/members/4/delete', 'POST'));
-        $this->assertNotFalse($alto->match('/todos', 'GET'));
-        $this->assertNotFalse($alto->match('/todos/12', 'GET'));
+        $this->assertNotFalse($alto->match('/register', 'POST'));
+        $this->assertNotFalse($alto->match('/logout', 'POST'));
+        $this->assertNotFalse($alto->match('/forgot-password', 'GET'));
+        $this->assertNotFalse($alto->match('/forgot-password', 'POST'));
+        $this->assertNotFalse($alto->match('/reset-password', 'GET'));
+        $this->assertNotFalse($alto->match('/reset-password', 'POST'));
         $this->assertNotFalse($alto->match('/api/login', 'POST'));
-        $this->assertNotFalse($alto->match('/api/todos/4', 'PUT'));
-        $this->assertNotFalse($alto->match('/api/todos/4', 'DELETE'));
+        $this->assertNotFalse($alto->match('/api/register', 'POST'));
+        $this->assertNotFalse($alto->match('/api/forgot-password', 'POST'));
+        $this->assertNotFalse($alto->match('/api/reset-password', 'POST'));
+        $this->assertFalse($alto->match('/todos', 'GET'));
+        $this->assertFalse($alto->match('/users', 'GET'));
+        $this->assertFalse($alto->match('/teams', 'GET'));
+        $this->assertFalse($alto->match('/api/todos', 'GET'));
         $this->assertFalse($alto->match('/nope', 'GET'));
     }
 }

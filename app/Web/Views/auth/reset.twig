@@ -1,0 +1,26 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Nouveau mot de passe{% endblock %}
+
+{% block content %}
+    <h1>Nouveau mot de passe</h1>
+    {% if token == '' %}
+        <p>Lien incomplet. Redemandez un lien depuis la page mot de passe oublié.</p>
+        <p><a href="{{ url('/forgot-password') }}">Mot de passe oublié</a></p>
+    {% else %}
+        <form method="post" action="{{ url('/reset-password') }}">
+            {{ csrf_field() }}
+            <input type="hidden" name="token" value="{{ token }}">
+            <label>
+                Nouveau mot de passe
+                <input type="password" name="password" required minlength="8">
+            </label>
+            <label>
+                Confirmation
+                <input type="password" name="password_confirmation" required minlength="8">
+            </label>
+            <button type="submit">Enregistrer</button>
+            <a href="{{ url('/login') }}">Annuler</a>
+        </form>
+    {% endif %}
+{% endblock %}

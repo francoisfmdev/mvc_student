@@ -3,15 +3,12 @@
 {% block title %}Accueil{% endblock %}
 
 {% block content %}
-    <h1>Framework MVC pédagogique</h1>
-    <p>Inscription / connexion, puis parcours authentifié avec liste des utilisateurs et exemple de todo list.</p>
+    <h1>Authentification</h1>
     {% if auth_user %}
         <p>Bonjour {{ auth_user.username }}.</p>
-        <p>
-            <a class="button" href="{{ url('/users') }}">Voir les utilisateurs</a>
-            <a href="{{ url('/todos') }}">Voir les tâches</a>
-        </p>
+        <p>Vous êtes connecté avec {{ auth_user.email }}.</p>
     {% else %}
+        <p>Connexion, inscription, et réinitialisation du mot de passe par e-mail (PHP mail() ou Mailjet).</p>
         <p>
             <a class="button" href="{{ url('/login') }}">Connexion</a>
             <a href="{{ url('/register') }}">Créer un compte</a>

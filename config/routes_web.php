@@ -11,35 +11,17 @@ use App\Middleware\LoggingMiddleware;
  * @return list<array{0: string, 1: string, 2: string, 3?: array{middleware?: list<class-string>}}>
  */
 return [
-    ['GET', '/', 'App\\Web\\Controllers\\HomeController#index', ['middleware' => [LoggingMiddleware::class]]],
+    ['GET', '/', 'App\\Web\\Controllers\\AuthController#home', ['middleware' => [LoggingMiddleware::class]]],
 
-    // Authentification
     ['GET', '/login', 'App\\Web\\Controllers\\AuthController#showLogin'],
     ['POST', '/login', 'App\\Web\\Controllers\\AuthController#login'],
     ['GET', '/register', 'App\\Web\\Controllers\\AuthController#showRegister'],
     ['POST', '/register', 'App\\Web\\Controllers\\AuthController#register'],
     ['POST', '/logout', 'App\\Web\\Controllers\\AuthController#logout', ['middleware' => [AuthMiddleware::class]]],
-    
-    // Gestion des utilisateurs
-    ['GET', '/users', 'App\\Web\\Controllers\\UserController#index', ['middleware' => [AuthMiddleware::class]]],
 
-    ['GET', '/adduser', 'App\\Web\\Controllers\\UserController#create', ['middleware' => [AuthMiddleware::class]]],
-    ['POST', '/users', 'App\\Web\\Controllers\\UserController#store', ['middleware' => [AuthMiddleware::class]]],
-    ["POST","/deleteuser", "App\\Web\\Controllers\\UserController#remove",["middleware"=> [AuthMiddleware::class]]],
-    
-    // gestion des équipes 
-    ["GET","/teams", "App\\Web\\Controllers\\TeamController#index",["middleware"=> [AuthMiddleware::class]]],
-    ["GET","/teams/create", "App\\Web\\Controllers\\TeamController#create",["middleware"=> [AuthMiddleware::class]]],
-    ["POST","/teams", "App\\Web\\Controllers\\TeamController#store",["middleware"=> [AuthMiddleware::class]]],
-    ["GET","/teams/[i:id]", "App\\Web\\Controllers\\TeamController#show",["middleware"=> [AuthMiddleware::class]]],
-    ["POST","/teams/[i:id]/members", "App\\Web\\Controllers\\TeamController#addMember",["middleware"=> [AuthMiddleware::class]]],
-    ["POST","/teams/[i:id]/members/[i:userId]/delete", "App\\Web\\Controllers\\TeamController#removeMember",["middleware"=> [AuthMiddleware::class]]],
-
-    ['GET', '/todos', 'App\\Web\\Controllers\\TodoController#index', ['middleware' => [AuthMiddleware::class]]],
-    ['GET', '/todos/create', 'App\\Web\\Controllers\\TodoController#create', ['middleware' => [AuthMiddleware::class]]],
-    ['POST', '/todos', 'App\\Web\\Controllers\\TodoController#store', ['middleware' => [AuthMiddleware::class]]],
-    ['GET', '/todos/[i:id]', 'App\\Web\\Controllers\\TodoController#show', ['middleware' => [AuthMiddleware::class]]],
-    ['GET', '/todos/[i:id]/edit', 'App\\Web\\Controllers\\TodoController#edit', ['middleware' => [AuthMiddleware::class]]],
-    ['POST', '/todos/[i:id]', 'App\\Web\\Controllers\\TodoController#update', ['middleware' => [AuthMiddleware::class]]],
-    ['POST', '/todos/[i:id]/delete', 'App\\Web\\Controllers\\TodoController#destroy', ['middleware' => [AuthMiddleware::class]]],
+    // Mot de passe oublié : formulaire, envoi (PHP mail() ou Mailjet), puis nouveau mot de passe.
+    ['GET', '/forgot-password', 'App\\Web\\Controllers\\AuthController#showForgot'],
+    ['POST', '/forgot-password', 'App\\Web\\Controllers\\AuthController#sendResetLink'],
+    ['GET', '/reset-password', 'App\\Web\\Controllers\\AuthController#showReset'],
+    ['POST', '/reset-password', 'App\\Web\\Controllers\\AuthController#resetPassword'],
 ];

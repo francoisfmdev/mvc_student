@@ -1,0 +1,35 @@
+{% extends 'layout.twig' %}
+
+{% block title %}Mot de passe oublié{% endblock %}
+
+{% block content %}
+    <h1>Mot de passe oublié</h1>
+    <p>Deux façons d'envoyer le même e-mail : la fonction PHP <code>mail()</code>, ou l'API Mailjet.</p>
+
+    {% if reset_url %}
+        <p class="flash flash-success">
+            <a href="{{ reset_url }}">Choisir un nouveau mot de passe</a>
+        </p>
+    {% endif %}
+
+    <form method="post" action="{{ url('/forgot-password') }}">
+        {{ csrf_field() }}
+        <label>
+            Email
+            <input type="email" name="email" required value="{{ old.email ?? '' }}">
+        </label>
+        <fieldset>
+            <legend>Méthode d'envoi</legend>
+            <label>
+                <input type="radio" name="driver" value="mail" {% if (old.driver ?? mail_driver) != 'mailjet' %}checked{% endif %}>
+                PHP mail() — sans Mailjet
+            </label>
+            <label>
+                <input type="radio" name="driver" value="mailjet" {% if (old.driver ?? mail_driver) == 'mailjet' %}checked{% endif %}>
+                Mailjet
+            </label>
+        </fieldset>
+        <button type="submit">Envoyer l'e-mail</button>
+        <a href="{{ url('/login') }}">Retour à la connexion</a>
+    </form>
+{% endblock %}
