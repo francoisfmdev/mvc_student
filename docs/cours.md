@@ -7,8 +7,10 @@ Ce cours s'adresse à un débutant. Tu n'as pas besoin de connaître un framewor
 - lancer le site dans le navigateur ;
 - créer un compte, te connecter, te déconnecter ;
 - demander un nouveau mot de passe (PHP `mail()` ou Mailjet) ;
-- lire une route, un contrôleur, un modèle et une vue ;
-- lancer les tests.
+- ajouter une page, une table, un formulaire et une route protégée ;
+- lire et écrire du SQL avec le modèle ;
+- exposer la même action en JSON ;
+- écrire un test PHPUnit.
 
 Le projet est un petit MVC : **M**odèle (la base), **V**ue (le HTML), **C**ontrôleur (le PHP qui relie les deux). Il n'y a pas d'ORM. Les requêtes SQL passent par PDO.
 
@@ -342,22 +344,470 @@ Les tests du dossier `tests/Unit` ne touchent pas MySQL. Ils vérifient par exem
 
 Les tests `tests/Feature` utilisent la base `framework_test` si elle existe (voir `.env.testing.example`). Sinon ils sont ignorés. Le site de l'examen, lui, utilise la base `monapp`.
 
-## Leçon 13 — Modifier une page
+## Leçon 13 — Les règles pour travailler dedans
 
-Exercice guidé : change la phrase d'accueil.
+Le framework est petit. Tu ajoutes du code en suivant toujours les mêmes règles.
 
-1. Ouvre `app/Web/Views/home/index.twig`.
-2. Modifie le paragraphe qui parle de la connexion.
-3. Recharge `http://localhost/monapp/`.
+1. Une classe de modèle = une table. Le fichier `app/Models/User.php` parle à la table `users`.
+2. Un modèle renvoie un **tableau**, par exemple `['id' => 3, 'email' => 'ada@example.test']`. Tu lis `$row['email']`.
+3. Les valeurs SQL passent par des requêtes préparées (`?`). Tu ne colles jamais une saisie utilisateur dans la chaîne SQL.
+4. Le contrôleur web affiche une vue ou redirige. Le contrôleur API répond en JSON. Aucun des deux n'écrit de long HTML dans le PHP.
+5. La vue Twig affiche. Elle n'ouvre pas la base.
+6. Un DTO décrit les champs autorisés à entrer ou à sortir. `password_hash` et `reset_token_hash` n'y figurent pas.
+7. Une nouvelle adresse s'écrit à la main dans `config/routes_web.php` ou `config/routes_api.php`.
+8. Un formulaire POST contient `{{ csrf_field() }}`. Le routeur vérifie ce jeton tout seul sur le web. L'API n'a pas de CSRF : elle utilise le jeton Bearer.
+9. Après un POST réussi, tu rediriges (Post-Redirect-Get) et tu préviens avec `flash`.
+10. `core/` est le moteur. Une fonctionnalité nouvelle se place dans `app/` et `config/`.
 
-Aucun redémarrage d'Apache n'est nécessaire : PHP relit le fichier à chaque requête.
+Apache n'a pas besoin d'être redémarré quand tu modifies un fichier PHP ou Twig. Recharge la page.
 
-Pour une page neuve, le chemin complet est :
+## Leçon 14 — L'objet Request
 
-1. une vue dans `app/Web/Views/` ;
-2. une méthode dans un contrôleur ;
-3. une ligne dans `config/routes_web.php` ;
-4. un lien dans `app/Web/Views/layout.twig` si elle doit apparaître dans le menu.
+Dans une méthode de contrôleur, le paramètre `$request` remplace `$_GET`, `$_POST` et `$_SERVER`.
+
+| Appel | Rôle |
+| --- | --- |
+| `$request->method()` | `GET`, `POST`, `PUT`… |
+| `$request->path()` | chemin sans `/monapp`, par exemple `/login` |
+| `$request->input('email')` | valeur du formulaire, du JSON, ou du paramètre d'URL |
+| `$request->all()` | tout le tableau, celui que tu passes à un DTO |
+| `$request->param('id')` | morceau d'URL déclaré dans la route, par exemple `[i:id]` |
+| `$request->header('Authorization')` | en-tête HTTP |
+| `$request->isApi()` | vrai si le chemin commence par `/api` |
+
+Un corps JSON n'est lu que si l'en-tête `Content-Type` contient `application/json`.
+
+Paramètre d'URL dans la route :
+
+```php
+['GET', '/notes/[i:id]', 'App\\Web\\Controllers\\NoteController#show', ['middleware' => [AuthMiddleware::class]]],
+```
+
+`[i:id]` signifie « un entier, stocké sous le nom id ». Dans le contrôleur : `(int) $request->param('id')`.
+
+## Leçon 15 — Session, message flash, redirection
+
+`public/index.php` appelle `session_start()` une fois. Ensuite tu passes par `$this->session`.
+
+```php
+$this->session->set('user_id', 4);       // gardé jusqu'à la déconnexion
+$id = $this->session->get('user_id');
+
+$this->session->flash('success', 'Note enregistrée.');
+$this->session->flash('error', 'Titre trop court.');
+$this->session->flash('old', ['title' => $request->input('title')]);
+$this->redirect('/notes');
+```
+
+`flash` ne vit que le temps de la **requête suivante**. C'est pour ça qu'on redirige après un POST : si l'élève recharge la page, le formulaire n'est pas renvoyé une deuxième fois, et le message s'affiche une seule fois.
+
+Le layout lit déjà `flash_success`, `flash_error` et `flash_errors`. Tu n'as pas à les réécrire dans chaque vue. Pour réafficher un champ, la vue utilise `{{ old.title ?? '' }}`.
+
+`redirect` ajoute `/monapp` tout seul. Tu lui passes un chemin interne : `'/notes'`, pas une adresse complète.
+
+## Leçon 16 — Protéger une page
+
+Une page réservée aux comptes connectés porte `AuthMiddleware` dans la route.
+
+```php
+use App\Middleware\AuthMiddleware;
+
+['GET', '/notes', 'App\\Web\\Controllers\\NoteController#index', ['middleware' => [AuthMiddleware::class]]],
+```
+
+Comportement déjà écrit dans `app/Middleware/AuthMiddleware.php` :
+
+- sur le web, un visiteur sans session est renvoyé vers `/login` ;
+- sur `/api`, l'appel sans en-tête `Authorization: Bearer ...` reçoit un JSON 401.
+
+Dans le contrôleur, l'utilisateur courant est disponible après ce middleware :
+
+```php
+$userId = $this->auth->id();
+$account = $this->auth->user(); // id, username, email — jamais le hash
+```
+
+`logout` du projet est déjà protégé ainsi. Tu recopies la même troisième case du tableau de route.
+
+## Leçon 17 — Lire et écrire avec le modèle
+
+`User::table()` renvoie un QueryBuilder sur la table `users`. Les méthodes se chaînent. Rien n'est envoyé à MySQL avant `get()`, `first()`, `count()`, `insert()`, `update()` ou `delete()`.
+
+```php
+$row = User::table()->where('email', '=', 'ada@example.test')->first();
+
+$latest = User::table()
+    ->select('id', 'username', 'email')
+    ->orderBy('id', 'DESC')
+    ->limit(10)
+    ->get();
+
+User::table()->where('id', '=', 4)->update(['username' => 'ada']);
+User::table()->where('id', '=', 4)->delete();
+```
+
+Raccourcis du modèle :
+
+```php
+User::all();
+User::find(4);
+User::insert(['username' => 'ada', 'email' => 'ada@example.test', 'password_hash' => $hash]);
+User::update(4, ['username' => 'ada']);
+User::delete(4);
+```
+
+`where` accepte deux ou trois arguments. `where('email', $adresse)` veut dire « égal à ». `where('id', '>', 10)` compare.
+
+Autres filtres utiles : `orWhere`, `whereIn('id', [1, 2, 3])`, `whereNull('reset_token_hash')`, `join`, `leftJoin`, `groupBy`, `orderBy`, `limit`, `offset`.
+
+Pour voir le SQL pendant un exercice, sans l'exécuter :
+
+```php
+$query = User::table()->where('email', '=', 'ada@example.test');
+echo $query->toSql();
+print_r($query->getBindings());
+```
+
+Tu dois obtenir une requête avec des `?`, et les valeurs à part. Si une saisie apparaît dans `toSql()`, la requête n'est pas préparée : il faut la réécrire.
+
+`insert` retourne l'id créé. `update` et `delete` retournent le nombre de lignes touchées.
+
+## Leçon 18 — Quand le QueryBuilder ne suffit pas
+
+Un `JOIN` avec une expression, ou un `SELECT` très précis, s'écrit en SQL visible dans le modèle :
+
+```php
+public static function findByEmail(string $email): ?array
+{
+    return self::table()->where('email', '=', $email)->first();
+}
+```
+
+Pour du SQL complet :
+
+```php
+public static function query(string $sql, array $params = []): array
+```
+
+Cette méthode est déjà sur `Core\Model`. Tu l'appelles ainsi :
+
+```php
+$rows = User::query(
+    'SELECT id, username FROM users WHERE email = ?',
+    [$email]
+);
+```
+
+Le point d'interrogation et le tableau `$params` vont ensemble, dans le même ordre. MySQL ne reçoit jamais la variable collée dans le texte.
+
+## Leçon 19 — Le DTO, entrée et sortie
+
+Un DTO est une classe avec des propriétés publiques. Il ne contient pas de SQL.
+
+Entrée d'un formulaire :
+
+```php
+namespace App\DTO;
+
+use Core\DTO;
+
+final class NoteInputDTO extends DTO
+{
+    public string $body;
+}
+```
+
+```php
+try {
+    $input = NoteInputDTO::fromArray($request->all());
+} catch (ValidationException $e) {
+    $this->session->flash('errors', $e->errors);
+    $this->session->flash('old', $request->all());
+    $this->redirect('/notes');
+}
+```
+
+`fromArray` exige chaque propriété sans valeur par défaut. Un champ absent devient une erreur « Le champ body est requis ». Les clés en trop (`password_hash`, `_csrf`) sont ignorées. Une propriété `int` accepte le texte `"3"` venu d'un formulaire et le convertit en entier.
+
+Sortie vers le JSON ou Twig : un autre DTO, avec seulement les champs publics. `UserDTO` a `id`, `username`, `email`. Le hash du mot de passe ne peut pas fuir, parce qu'il n'est pas une propriété du DTO.
+
+## Leçon 20 — Construire une fonctionnalité de A à Z
+
+Exemple guidé : chaque compte peut enregistrer des notes courtes. Tu fais les étapes dans cet ordre. Tant que la route n'existe pas, l'adresse répond 404 : c'est normal.
+
+### 1. La table
+
+Dans phpMyAdmin, base `monapp` :
+
+```sql
+CREATE TABLE `notes` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT UNSIGNED NOT NULL,
+    `body` VARCHAR(255) NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_notes_user`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+### 2. Le modèle
+
+`app/Models/Note.php` :
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Core\Model;
+
+final class Note extends Model
+{
+    protected static string $table = 'notes';
+
+    public static function forUser(int $userId): array
+    {
+        return self::table()
+            ->where('user_id', '=', $userId)
+            ->orderBy('id', 'DESC')
+            ->get();
+    }
+}
+```
+
+Le nom de la propriété est `$table`. Il doit être exactement le nom SQL.
+
+### 3. Le DTO
+
+`app/DTO/NoteInputDTO.php` : la classe de la leçon 19, propriété `body`.
+
+### 4. Le contrôleur
+
+`app/Web/Controllers/NoteController.php` étend `Core\Controller`. Le constructeur est déjà fourni : tu disposes de `$this->view`, `$this->session`, `$this->request` et `$this->auth`. En haut du fichier, importe `Request`, `ValidationException`, `Note` et `NoteInputDTO`.
+
+```php
+public function index(Request $request): void
+{
+    $notes = Note::forUser((int) $this->auth->id());
+    $this->view('notes/index.twig', ['notes' => $notes]);
+}
+
+public function store(Request $request): void
+{
+    try {
+        $input = NoteInputDTO::fromArray($request->all());
+    } catch (ValidationException $e) {
+        $this->session->flash('errors', $e->errors);
+        $this->redirect('/notes');
+    }
+
+    $body = trim($input->body);
+    if ($body === '' || strlen($body) > 255) {
+        $this->session->flash('error', 'La note doit contenir entre 1 et 255 caractères.');
+        $this->redirect('/notes');
+    }
+
+    Note::insert([
+        'user_id' => $this->auth->id(),
+        'body' => $body,
+    ]);
+
+    $this->session->flash('success', 'Note enregistrée.');
+    $this->redirect('/notes');
+}
+```
+
+`user_id` vient de la session, jamais d'un champ caché du formulaire. Sinon un élève pourrait écrire une note au nom de quelqu'un d'autre.
+
+### 5. La vue
+
+`app/Web/Views/notes/index.twig` :
+
+```twig
+{% extends 'layout.twig' %}
+
+{% block title %}Mes notes{% endblock %}
+
+{% block content %}
+    <h1>Mes notes</h1>
+    <form method="post" action="{{ url('/notes') }}">
+        {{ csrf_field() }}
+        <label>
+            Note
+            <input type="text" name="body" required maxlength="255">
+        </label>
+        <button type="submit">Enregistrer</button>
+    </form>
+    <ul>
+        {% for note in notes %}
+            <li>{{ note.body }}</li>
+        {% else %}
+            <li>Aucune note pour le moment.</li>
+        {% endfor %}
+    </ul>
+{% endblock %}
+```
+
+`{% extends 'layout.twig' %}` reprend le menu et les messages flash.
+
+### 6. Les routes
+
+Dans `config/routes_web.php`, à côté des `use` déjà présents :
+
+```php
+use App\Middleware\AuthMiddleware;
+
+['GET', '/notes', 'App\\Web\\Controllers\\NoteController#index', ['middleware' => [AuthMiddleware::class]]],
+['POST', '/notes', 'App\\Web\\Controllers\\NoteController#store', ['middleware' => [AuthMiddleware::class]]],
+```
+
+Le POST reçoit le CSRF automatiquement, parce que la route est dans le fichier web. Tu ajoutes quand même `csrf_field()` dans le formulaire.
+
+### 7. Le menu
+
+Dans `app/Web/Views/layout.twig`, à l'intérieur de `{% if auth_user %}` :
+
+```twig
+<a href="{{ url('/notes') }}">Notes</a>
+```
+
+Connecte-toi, ouvre `http://localhost/monapp/notes`, enregistre une phrase, recharge. La phrase reste. Déconnecte-toi : `/notes` doit ramener à `/login`.
+
+## Leçon 21 — La même action en API
+
+L'API répète le modèle et le DTO. Elle ne répète pas Twig.
+
+`app/Api/Controllers/NoteController.php` étend `Core\ApiController`. Tu as `$this->request`, `$this->auth`, `$this->json()` et `$this->error()`.
+
+```php
+public function index(Request $request): void
+{
+    $this->json(['data' => Note::forUser((int) $this->auth->id())]);
+}
+
+public function store(Request $request): void
+{
+    try {
+        $input = NoteInputDTO::fromArray($request->all());
+    } catch (ValidationException $e) {
+        $this->json(['error' => 'Validation échouée', 'status' => 422, 'errors' => $e->errors], 422);
+        return;
+    }
+
+    $id = Note::insert([
+        'user_id' => $this->auth->id(),
+        'body' => trim($input->body),
+    ]);
+
+    $this->json(['data' => Note::find($id)], 201);
+}
+```
+
+Routes dans `config/routes_api.php` :
+
+```php
+['GET', '/api/notes', 'App\\Api\\Controllers\\NoteController#index', ['middleware' => [CorsMiddleware::class, AuthMiddleware::class]]],
+['POST', '/api/notes', 'App\\Api\\Controllers\\NoteController#store', ['middleware' => [CorsMiddleware::class, AuthMiddleware::class]]],
+```
+
+Appel, avec le jeton reçu à `POST /api/login` :
+
+```text
+curl.exe -s http://localhost/monapp/api/notes -H "Authorization: Bearer LE_JETON"
+```
+
+Une route API ne reçoit pas le middleware CSRF. Oublier `AuthMiddleware` laisserait la liste lisible sans compte.
+
+## Leçon 22 — Écrire un middleware
+
+Un middleware est une classe dans `app/Middleware/` qui implémente `Core\Middleware`. Elle reçoit la requête et la suite `$next`.
+
+Elle laisse passer :
+
+```php
+return $next($request);
+```
+
+Ou elle s'arrête, comme `AuthMiddleware` qui redirige, ou comme `CsrfMiddleware` qui lance :
+
+```php
+throw new HttpException(419, 'Jeton CSRF invalide ou manquant.');
+```
+
+Le routeur appelle les middlewares de la route, puis le contrôleur. L'ordre écrit dans le tableau est l'ordre d'entrée. Pour une page connectée, `AuthMiddleware` suffit. Le CSRF, sur le web, est ajouté devant par `Core\Router` : tu ne le recopies pas dans le fichier de routes.
+
+Le conteneur crée le middleware tout seul si son constructeur ne demande que des objets déjà connus (`Auth`, `Request`, `Session`…).
+
+## Leçon 23 — Les erreurs
+
+| Situation | Ce que tu fais |
+| --- | --- |
+| Champ de formulaire manquant | `ValidationException` via le DTO, puis flash `errors` et redirect |
+| Règle métier (note vide, e-mail déjà pris) | `flash('error', ...)` puis redirect, ou `$this->error('...', 422)` en API |
+| Visiteur sans compte | `AuthMiddleware` |
+| Adresse inconnue | le routeur répond 404, page `errors/404.twig` ou JSON |
+| Bug PHP | page `errors/500.twig`. Avec `APP_DEBUG=true`, le message et la trace s'affichent |
+
+`throw new HttpException(404, 'Note introuvable.');` fixe le code HTTP. En API la réponse est `{"error":"Note introuvable.","status":404}`. Sur le web, le message apparaît sur la page d'erreur.
+
+Avant de rendre un travail, remets `APP_DEBUG` à `true` seulement sur ta machine. Le fichier `.env` n'est pas envoyé sur GitHub.
+
+## Leçon 24 — Écrire un test
+
+Un test unitaire vit dans `tests/Unit`. Il étend `PHPUnit\Framework\TestCase`. Il ne doit pas dépendre d'Apache ni d'un e-mail réel.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit;
+
+use App\DTO\NoteInputDTO;
+use Core\ValidationException;
+use PHPUnit\Framework\TestCase;
+
+final class NoteInputDTOTest extends TestCase
+{
+    public function testBodyIsRequired(): void
+    {
+        $this->expectException(ValidationException::class);
+        NoteInputDTO::fromArray([]);
+    }
+
+    public function testBodyIsKept(): void
+    {
+        $dto = NoteInputDTO::fromArray(['body' => 'Réviser les routes']);
+        $this->assertSame('Réviser les routes', $dto->body);
+    }
+}
+```
+
+Lance :
+
+```text
+composer test
+```
+
+Le nom de la méthode commence par `test`. Un échec affiche le nom de la méthode et la valeur reçue. Tu corriges le code, puis tu relances. Tu ne modifies pas le test pour qu'il « passe quand même » si le comportement voulu est celui du test.
+
+Les tests qui parlent à MySQL sont dans `tests/Feature`. Ils ont besoin de la base `framework_test`. Le site, lui, continue d'utiliser `monapp`.
+
+## Leçon 25 — Checklist avant de dire que c'est fini
+
+- La table existe dans `monapp`, avec une clé étrangère vers `users` si la ligne appartient à un compte.
+- Le modèle déclare `protected static string $table`.
+- Le contrôleur ne contient pas de mot de passe en clair, ni de hash envoyé à Twig ou au JSON.
+- Chaque POST web a `csrf_field()` et une route.
+- Les pages privées ont `AuthMiddleware`.
+- `user_id` vient de `$this->auth->id()`.
+- Un POST réussi finit par `redirect` et un flash.
+- L'adresse répond dans le navigateur connecté, et renvoie au login une fois déconnecté.
+- `composer test` est vert.
+- `.env` n'a pas été commité.
 
 ## Erreurs fréquentes
 
@@ -369,12 +819,19 @@ Pour une page neuve, le chemin complet est :
 | `vendor/autoload.php` introuvable | Relance `composer install` |
 | `mail()` ne joint pas localhost:25 | Normal sans serveur SMTP. Le code d'envoi est là ; le serveur mail ne l'est pas. |
 | Mailjet refuse l'envoi | Clé, secret, et adresse d'expéditeur validée dans Mailjet. |
-| Formulaire qui revient en arrière sans message | Le jeton CSRF manque, ou la session PHP ne démarre pas. |
+| Formulaire qui revient en arrière sans message | Le jeton CSRF manque (`csrf_field()`), ou la session PHP ne démarre pas. |
+| 419 Jeton CSRF | Le formulaire POST n'a pas `{{ csrf_field() }}`. |
+| Page privée visible sans compte | La route n'a pas `AuthMiddleware::class`. |
+| `Table notes doesn't exist` | Le `CREATE TABLE` de la leçon 20 n'a pas été exécuté dans la base `monapp`. |
+| `Méthode ... introuvable` | Le nom après `#` dans la route ne correspond pas à la méthode du contrôleur. |
+| Note enregistrée au mauvais compte | `user_id` a été pris dans le formulaire au lieu de `$this->auth->id()`. |
 
 ## Ce qu'il faut retenir
 
 - XAMPP sert le projet à `http://localhost/monapp/`.
 - Une adresse = une ligne de route = une méthode de contrôleur = souvent une vue Twig.
+- Pour ajouter une fonctionnalité : table, modèle, DTO, contrôleur, vue, route, lien de menu.
+- Une page de compte connecté porte `AuthMiddleware`. Le POST web porte `csrf_field()`.
 - Les mots de passe et les jetons ne sont stockés qu'en hash.
 - Le mot de passe oublié a deux transports : `mail()` et Mailjet. Le reste du parcours est le même.
 - `.env`, `vendor/`, `console/` et `database/` ne se publient pas avec le code de l'application.

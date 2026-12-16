@@ -2,7 +2,7 @@
 
 Petit framework PHP 8.2 pour apprendre le MVC (AltoRouter, Twig, PDO). Le site se lance avec XAMPP.
 
-Cours débutant, à lire dans l'ordre : [docs/cours.md](docs/cours.md).
+Cours complet, à lire dans l'ordre : [docs/cours.md](docs/cours.md). Il couvre le démarrage XAMPP et la façon d'ajouter une page, un modèle, une route protégée et un test.
 
 ## Lancer
 
