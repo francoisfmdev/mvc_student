@@ -104,6 +104,100 @@ MAIL_FROM_NAME=MVC pédagogique
 
 Si `APP_BASE_PATH` ne correspond pas au dossier, le CSS disparaît et le lien reçu par e-mail ouvre une mauvaise adresse.
 
+## Changer le dossier du projet
+
+Un étudiant peut poser le projet dans n'importe quel dossier de `htdocs`. Le code PHP, les routes et les vues ne se modifient pas. Une seule valeur change : `APP_BASE_PATH` dans `.env`.
+
+Exemple : le dossier s'appelle `C:\xampp\htdocs\projet-alice`.
+
+1. Dans `.env`, remplace la ligne par `APP_BASE_PATH=/projet-alice`.
+2. Laisse `APP_URL=http://localhost` s'il n'y a pas de nom de domaine. Cette ligne ne contient pas le nom du dossier.
+3. Ouvre `http://localhost/projet-alice/`.
+4. Recharge la page. Apache n'a pas besoin d'être redémarré.
+
+Ce qui doit coller :
+
+| Emplacement du dossier | Valeur dans `.env` | Adresse dans le navigateur |
+| --- | --- | --- |
+| `C:\xampp\htdocs\mvc_student` | `APP_BASE_PATH=/mvc_student` | `http://localhost/mvc_student/` |
+| `C:\xampp\htdocs\mvc_student-main` | `APP_BASE_PATH=/mvc_student-main` | `http://localhost/mvc_student-main/` |
+| `C:\xampp\htdocs\monapp` | `APP_BASE_PATH=/monapp` | `http://localhost/monapp/` |
+
+Le `/` au début est obligatoire. Pas de `/` à la fin. Le nom est exactement celui du dossier, majuscules comprises.
+
+`DB_NAME` ne suit pas le dossier. Tu peux garder la base `mvc_student` même si le dossier s'appelle autrement. Seul `APP_BASE_PATH` suit le dossier.
+
+Le lien du mot de passe oublié est construit ainsi :
+
+```text
+APP_URL + APP_BASE_PATH + /reset-password?token=...
+http://localhost + /projet-alice + /reset-password?token=...
+= http://localhost/projet-alice/reset-password?token=...
+```
+
+Un e-mail déjà envoyé garde l'ancienne adresse. Après avoir corrigé `.env`, il faut redemander un lien.
+
+## Activer Mailjet
+
+Aucun fichier PHP n'est à modifier. Tout tient dans `.env`, plus un compte Mailjet. Au départ le projet envoie avec PHP `mail()`. Pour passer à Mailjet, change ces lignes :
+
+```dotenv
+APP_URL=http://localhost
+APP_BASE_PATH=/mvc_student
+MAIL_DRIVER=mailjet
+MAILJET_API_KEY=la_cle_api
+MAILJET_API_SECRET=le_secret_api
+MAIL_FROM_EMAIL=expediteur@tondomaine.fr
+MAIL_FROM_NAME=MVC pédagogique
+```
+
+| Ligne | Rôle | Obligatoire pour Mailjet |
+| --- | --- | --- |
+| `MAIL_DRIVER` | Doit valoir exactement `mailjet`. Avec `mail`, PHP n'appelle pas Mailjet. | oui |
+| `MAILJET_API_KEY` | Clé API du compte Mailjet (Account settings, API Key Management). | oui |
+| `MAILJET_API_SECRET` | Secret affiché à côté de la clé. | oui |
+| `MAIL_FROM_EMAIL` | Adresse d'expéditeur. Elle doit être validée dans Mailjet, menu Sender addresses, ou appartenir à un domaine authentifié. `noreply@localhost` est refusé. | oui |
+| `MAIL_FROM_NAME` | Nom affiché à côté de l'adresse. Tu peux le laisser à `MVC pédagogique`. | non |
+| `APP_URL` | Début du lien dans l'e-mail. En local : `http://localhost`. | oui, sinon le lien est faux |
+| `APP_BASE_PATH` | Suite du lien, le dossier dans `htdocs`. | oui, sinon le lien est faux |
+
+Les clés restent dans `.env`. On ne les commit pas.
+
+Côté Mailjet, avant le premier envoi :
+
+1. Crée un compte sur [https://www.mailjet.com](https://www.mailjet.com).
+2. Récupère la clé et le secret.
+3. Ajoute et valide l'adresse mise dans `MAIL_FROM_EMAIL`. Tant qu'elle n'est pas validée, Mailjet refuse l'envoi.
+4. L'extension PHP cURL est utilisée pour l'appel. Elle est déjà activée dans le PHP de XAMPP.
+
+Sur le site :
+
+1. Inscris un compte avec une vraie adresse qui peut recevoir le message.
+2. Ouvre `http://localhost/mvc_student/forgot-password` (en remplaçant `mvc_student` par ton dossier).
+3. Coche **Mailjet**.
+4. Envoie. Le message de succès ne prouve pas que Mailjet a accepté l'adresse d'expéditeur : si la clé ou l'expéditeur est refusé, la page affiche l'erreur.
+
+L'e-mail contient un lien vers :
+
+```text
+http://localhost/mvc_student/reset-password?token=...
+```
+
+Ce lien n'est bon que si `APP_URL` et `APP_BASE_PATH` sont déjà corrects. Mailjet envoie le message ; il ne devine pas le dossier XAMPP.
+
+Pour revenir à PHP `mail()`, remets `MAIL_DRIVER=mail`. Les clés peuvent rester vides. Le choix **Mailjet** sur le formulaire force quand même Mailjet pour cette demande, même si `MAIL_DRIVER` vaut `mail`.
+
+En API, le corps JSON choisit l'envoi :
+
+```json
+{
+  "email": "ada@example.test",
+  "driver": "mailjet"
+}
+```
+
+`"driver": "mail"` utilise PHP `mail()`. Sans `driver`, c'est la valeur de `MAIL_DRIVER`.
+
 ## 5. Créer la base MySQL
 
 1. Ouvre [http://localhost/phpmyadmin](http://localhost/phpmyadmin).
@@ -148,20 +242,9 @@ Deux fichiers `.htaccess` (à la racine et dans `public/`) envoient toutes les a
 
 ## 7. Mot de passe oublié
 
-Page : `http://localhost/mvc_student/forgot-password`.
+La page est `http://localhost/` suivi de ton dossier, puis `/forgot-password`.
 
-Deux envois du même message :
-
-- **PHP mail()** (`MAIL_DRIVER=mail`). XAMPP appelle le SMTP de `C:\xampp\php\php.ini` (`SMTP` et `smtp_port`, souvent `localhost` et `25`). S'il n'y a aucun serveur sur ce port, la page le dit clairement. Le code est en place ; il manque seulement un serveur mail.
-- **Mailjet**. Passe `MAIL_DRIVER` à `mailjet` et remplis `MAILJET_API_KEY`, `MAILJET_API_SECRET` et `MAIL_FROM_EMAIL`. Cette adresse d'expéditeur doit être validée dans le compte Mailjet.
-
-Le lien dans l'e-mail ressemble à :
-
-```text
-http://localhost/mvc_student/reset-password?token=...
-```
-
-`localhost` vient de `APP_URL`. `mvc_student` vient de `APP_BASE_PATH`. Si l'un des deux est faux, corrige `.env` et redemande un lien : l'ancien message ne se met pas à jour tout seul.
+Le formulaire propose PHP `mail()` et Mailjet. Les réglages des deux sont dans les sections **Changer le dossier du projet** et **Activer Mailjet** plus haut. Un lien déjà reçu ne change pas tout seul : après une correction de `.env`, il faut en redemander un.
 
 ## 8. Quand ça bloque
 
@@ -175,7 +258,7 @@ http://localhost/mvc_student/reset-password?token=...
 | `vendor/autoload.php` introuvable | Relance `composer install` dans le dossier du projet. |
 | 404 seulement sur `/login` ou `/register` | `rewrite_module` est désactivé. Redémarre Apache après l'avoir coché. |
 | `mail()` ne joint pas localhost:25 | Normal sans serveur SMTP. Mailjet reste l'autre envoi. |
-| Mailjet refuse l'envoi | Clé, secret, et expéditeur validé chez Mailjet. |
+| Mailjet refuse l'envoi | `MAIL_DRIVER=mailjet`, clé, secret, et `MAIL_FROM_EMAIL` validé dans Mailjet. Le formulaire doit être coché sur Mailjet. |
 | Le lien de l'e-mail ouvre le mauvais dossier | `APP_URL` et `APP_BASE_PATH`, puis un nouveau lien. |
 
 ## 9. Ensuite
